@@ -1,61 +1,66 @@
+// Manual smoke test: drives two WebSocket clients through a full match against
+// a running server (node server.js). Automated coverage lives in test/.
 import { WebSocket } from 'ws';
 
-const URL = 'ws://localhost:3000/ws';
+const URL = process.env.URL || 'ws://localhost:3000/ws';
+const MODE = process.env.MODE || 'classic';
 
 function mkClient(label) {
   const ws = new WebSocket(URL);
-  const c = { ws, label, state: null, playerId: null, gameId: null, seat: null };
+  const c = { ws, label, state: null, seat: null, gameId: null };
   ws.on('message', (raw) => {
     const msg = JSON.parse(raw);
     if (msg.type === 'created' || msg.type === 'joined') {
-      c.playerId = msg.playerId; c.gameId = msg.gameId; c.seat = msg.seat;
+      c.seat = msg.seat;
+      c.gameId = msg.gameId;
     } else if (msg.type === 'state') {
       c.state = msg;
-      maybePlay(c);
+      drive(c);
     } else if (msg.type === 'error') {
-      console.log(`[${label}] ERROR`, msg);
+      console.log(`[${label}] ERROR`, msg.message);
     }
   });
   return c;
 }
 
 let plays = 0;
-let handsFinished = 0;
-let rematchRequested = false;
+let hands = 0;
+let rematched = false;
 
-function maybePlay(c) {
+function drive(c) {
   const s = c.state;
-  if (!s) return;
-  if (s.phase === 'playing' && s.yourTurn && s.legal && s.legal.length) {
-    const card = s.legal[0];
+  if (s.phase === 'betweenTricks') {
+    c.ws.send(JSON.stringify({ type: 'skipTrick' }));
+    return;
+  }
+  if (s.phase === 'playing' && s.hand && s.hand.yourTurn && s.hand.legal.length) {
     plays++;
-    c.ws.send(JSON.stringify({ type: 'play', card }));
-  } else if (s.phase === 'handover' && s.result) {
-    if (c.seat === 0) handleHandover(c);
+    c.ws.send(JSON.stringify({ type: 'play', card: s.hand.legal[0] }));
+    return;
   }
-}
-
-function handleHandover(c) {
-  handsFinished++;
-  const s = c.state;
-  console.log(`[hand ${s.handNumber}] result for seat0:`, s.result.outcome,
-    `(${s.result.yourPoints}-${s.result.opponentPoints})`, 'match', s.matchScores);
-  if (s.result.yourPoints + s.result.opponentPoints !== 120) {
-    console.log('!!! points do not sum to 120');
-    process.exit(1);
-  }
-  if (!rematchRequested) {
-    rematchRequested = true;
-    console.log('requesting rematch…');
+  if ((s.phase === 'handover' || s.phase === 'matchover') && s.result) {
+    if (c.seat === 0 && s.handNumber > hands) {
+      hands = s.handNumber;
+      console.log(`[hand ${s.handNumber}] ${s.result.winner === 'tie' ? 'tie' : 'seat ' + s.result.winner + ' wins'} ` +
+        `points ${s.result.cardPoints.join('-')} tier ${s.result.tier} · match ${s.match.scores.join('-')}`);
+      if (s.result.cardPoints[0] + s.result.cardPoints[1] !== 120) {
+        console.log('!!! points do not sum to 120');
+        process.exit(1);
+      }
+    }
+    if (s.phase === 'matchover') {
+      console.log(`MATCH OVER. plays=${plays}, hands=${hands}`);
+      process.exit(0);
+    }
+    // Both players ready up for the next hand.
     c.ws.send(JSON.stringify({ type: 'rematch' }));
-  } else {
-    console.log(`DONE. total plays=${plays}, hands=${handsFinished}`);
-    process.exit(0);
+    rematched = true;
   }
 }
 
+void rematched;
 const a = mkClient('A');
-a.ws.on('open', () => a.ws.send(JSON.stringify({ type: 'create', name: 'Alice' })));
+a.ws.on('open', () => a.ws.send(JSON.stringify({ type: 'create', name: 'Alice', config: { mode: MODE, matchTarget: 2 } })));
 
 let joined = false;
 const poll = setInterval(() => {
@@ -67,4 +72,4 @@ const poll = setInterval(() => {
   }
 }, 50);
 
-setTimeout(() => { console.log('TIMEOUT — stuck'); process.exit(2); }, 10000);
+setTimeout(() => { console.log('TIMEOUT'); process.exit(2); }, 20000);

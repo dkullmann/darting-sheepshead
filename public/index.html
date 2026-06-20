@@ -5,15 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sheepshead — Two-Player</title>
   <link rel="stylesheet" href="/style.css" />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐑</text></svg>" />
+  <link id="favicon" rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐑</text></svg>" />
 </head>
 <body>
   <header class="topbar">
     <h1>🐑 Sheepshead</h1>
-    <button id="rules-toggle" class="link-btn" type="button">How to play</button>
+    <div class="topbar-actions">
+      <button id="rules-toggle" class="link-btn" type="button">How to play</button>
+      <button id="settings-toggle" class="icon-btn" type="button" aria-label="Settings">⚙️</button>
+    </div>
   </header>
 
-  <!-- Landing: create a new game -->
+  <!-- Landing -->
   <section id="view-landing" class="view card-panel hidden">
     <h2>Play two-player Sheepshead</h2>
     <p class="muted">Create a game, send the link to a friend, and play in real time.</p>
@@ -21,15 +24,46 @@
       <span>Your name</span>
       <input id="create-name" type="text" maxlength="20" placeholder="Player 1" autocomplete="off" />
     </label>
+
+    <details class="options">
+      <summary>Game options</summary>
+      <div class="options-grid">
+        <fieldset>
+          <legend>Mode</legend>
+          <label><input type="radio" name="mode" value="classic" checked /> Classic — 16 cards each</label>
+          <label><input type="radio" name="mode" value="draw" /> Draw — 10 each + 12-card stock</label>
+        </fieldset>
+        <label class="field">
+          <span>Match length (first to N)</span>
+          <input id="opt-target" type="number" min="1" max="99" value="5" />
+        </label>
+        <label class="field">
+          <span>Turn timer</span>
+          <select id="opt-timer">
+            <option value="0">Off</option>
+            <option value="30">30 seconds</option>
+            <option value="60">60 seconds</option>
+          </select>
+        </label>
+        <fieldset>
+          <legend>Scoring</legend>
+          <label><input id="opt-schneider" type="checkbox" /> Schneider (2 pts for 90+)</label>
+          <label><input id="opt-schwarz" type="checkbox" /> Schwarz (3 pts for all tricks)</label>
+          <label><input id="opt-lasttrick" type="checkbox" /> +10 for last trick</label>
+        </fieldset>
+      </div>
+    </details>
+
     <button id="create-btn" class="primary" type="button">Create game</button>
     <p id="landing-error" class="error hidden"></p>
   </section>
 
-  <!-- Join: arrived via a shared link -->
+  <!-- Join -->
   <section id="view-join" class="view card-panel hidden">
     <h2>Join game</h2>
     <p class="muted">You were invited to a game of Sheepshead.</p>
     <p>Game code: <strong id="join-code"></strong></p>
+    <p id="join-settings" class="muted"></p>
     <label class="field">
       <span>Your name</span>
       <input id="join-name" type="text" maxlength="20" placeholder="Player 2" autocomplete="off" />
@@ -38,18 +72,20 @@
     <p id="join-error" class="error hidden"></p>
   </section>
 
-  <!-- Lobby: waiting for the second player -->
+  <!-- Lobby -->
   <section id="view-lobby" class="view card-panel hidden">
     <h2>Waiting for your opponent…</h2>
     <p class="muted">Send this link to whoever you want to play against:</p>
     <div class="share-row">
       <input id="share-link" type="text" readonly />
       <button id="copy-btn" class="primary" type="button">Copy</button>
+      <button id="share-btn" class="primary hidden" type="button">Share</button>
     </div>
+    <div id="qr-box" class="qr-box" aria-label="QR code for the invite link"></div>
     <p class="spinner-row"><span class="spinner"></span> They’ll drop in as soon as they open it.</p>
   </section>
 
-  <!-- Game board -->
+  <!-- Game -->
   <section id="view-game" class="view hidden">
     <div class="scoreboard">
       <div class="score-side">
@@ -58,12 +94,22 @@
       </div>
       <div class="score-mid">
         <span id="hand-label">Hand 1</span>
-        <span class="score-dash">match</span>
+        <span class="score-dash" id="match-label">first to 5</span>
       </div>
       <div class="score-side">
-        <span class="score-name" id="opp-name">Opponent</span>
         <span class="score-num" id="opp-score">0</span>
+        <span class="score-name" id="opp-name">Opponent</span>
       </div>
+    </div>
+
+    <div class="board-actions">
+      <button id="tricks-toggle" class="link-btn" type="button">Tricks</button>
+      <button id="chat-toggle" class="link-btn" type="button">Chat</button>
+      <span id="spectator-count" class="muted"></span>
+      <span class="spacer"></span>
+      <button id="device-btn" class="link-btn" type="button">📱 Move device</button>
+      <button id="newgame-btn" class="link-btn" type="button">New game</button>
+      <button id="leave-btn" class="link-btn danger" type="button">Leave</button>
     </div>
 
     <div class="opponent-area">
@@ -72,13 +118,17 @@
         <span id="opp-tag-name">Opponent</span>
         <span class="pill" id="opp-stats">0 pts · 0 tricks</span>
       </div>
+      <div class="progress"><div class="progress-fill" id="opp-progress"></div><span class="progress-mark"></span></div>
       <div class="hand-back" id="opp-hand"></div>
     </div>
 
     <div class="table-area">
-      <div id="turn-banner" class="turn-banner"></div>
+      <div id="phase-note" class="phase-note"></div>
+      <div id="turn-banner" class="turn-banner" aria-live="off"></div>
       <div class="trick" id="trick"></div>
       <div id="trick-note" class="trick-note"></div>
+      <button id="skip-btn" class="ghost-btn hidden" type="button">Continue ▶</button>
+      <div id="turn-timer" class="turn-timer hidden"></div>
     </div>
 
     <div class="you-area">
@@ -86,56 +136,103 @@
         <span id="me-tag-name">You</span>
         <span class="pill" id="me-stats">0 pts · 0 tricks</span>
       </div>
-      <div class="hand" id="my-hand"></div>
+      <div class="progress"><div class="progress-fill me" id="me-progress"></div><span class="progress-mark"></span></div>
+      <div class="hand" id="my-hand" role="group" aria-label="Your hand"></div>
     </div>
 
-    <!-- Hand-over result overlay -->
+    <!-- Result overlay -->
     <div id="result-overlay" class="overlay hidden">
       <div class="overlay-card">
         <h2 id="result-title">Hand over</h2>
         <p id="result-detail" class="muted"></p>
+        <p id="result-tier" class="tier-badge hidden"></p>
         <button id="rematch-btn" class="primary" type="button">Play again</button>
-        <p id="rematch-wait" class="muted hidden">Waiting for opponent to start the next hand…</p>
+        <p id="rematch-wait" class="muted hidden"></p>
+      </div>
+    </div>
+
+    <!-- Disconnect banner -->
+    <div id="disconnect-banner" class="overlay hidden">
+      <div class="overlay-card">
+        <span class="spinner"></span>
+        <h2>Opponent disconnected</h2>
+        <p id="disconnect-detail" class="muted">Waiting for them to reconnect…</p>
       </div>
     </div>
   </section>
 
-  <!-- Connection status toast -->
-  <div id="conn-toast" class="toast hidden"></div>
+  <!-- Slide-in side panel: Tricks + Chat -->
+  <aside id="side-panel" class="side-panel hidden">
+    <div class="side-inner">
+      <div class="side-head">
+        <div class="tabs">
+          <button class="tab active" data-tab="tricks" type="button">Tricks</button>
+          <button class="tab" data-tab="chat" type="button">Chat</button>
+        </div>
+        <button id="side-close" class="link-btn" type="button">✕</button>
+      </div>
+
+      <div id="tab-tricks" class="tab-body">
+        <div id="trump-tracker" class="trump-tracker"></div>
+        <ol id="trick-history" class="trick-history"></ol>
+      </div>
+
+      <div id="tab-chat" class="tab-body hidden">
+        <div id="chat-log" class="chat-log" aria-live="polite"></div>
+        <div class="emote-bar" id="emote-bar"></div>
+        <form id="chat-form" class="chat-form">
+          <input id="chat-input" type="text" maxlength="200" placeholder="Message…" autocomplete="off" />
+          <button class="primary" type="submit">Send</button>
+        </form>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Settings panel -->
+  <aside id="settings-panel" class="rules-panel hidden">
+    <div class="rules-inner">
+      <button id="settings-close" class="link-btn" type="button">✕ Close</button>
+      <h2>Settings</h2>
+      <label class="setting"><input id="set-sound" type="checkbox" /> Sound effects</label>
+      <label class="setting"><input id="set-turnalert" type="checkbox" /> Alert me on my turn (when tab is hidden)</label>
+      <label class="setting"><input id="set-confirm" type="checkbox" /> Confirm before playing a card</label>
+      <label class="setting"><input id="set-reduce" type="checkbox" /> Reduce motion</label>
+      <label class="setting field">
+        <span>Card back</span>
+        <select id="set-cardback">
+          <option value="blue">Blue</option>
+          <option value="red">Red</option>
+          <option value="green">Green</option>
+        </select>
+      </label>
+    </div>
+  </aside>
 
   <!-- Rules panel -->
   <aside id="rules-panel" class="rules-panel hidden">
     <div class="rules-inner">
       <button id="rules-close" class="link-btn" type="button">✕ Close</button>
       <h2>How to play</h2>
-      <p>Sheepshead is a trick-taking game played with a 32-card deck. In this
-        two-player version each player is dealt 16 cards and you play 16 tricks.</p>
-
-      <h3>Trump</h3>
-      <p>Trump beats every fail card. The 14 trump, strongest first:</p>
-      <p class="legend">
-        Q♣ Q♠ Q♥ Q♦ · J♣ J♠ J♥ J♦ · A♦ 10♦ K♦ 9♦ 8♦ 7♦
-      </p>
-      <p>So <strong>every queen, every jack, and every diamond is trump</strong>.</p>
-
+      <p>Sheepshead is a trick-taking game with a 32-card deck. In this two-player
+        version you play 16 tricks and try to collect more than 60 of the 120
+        card points.</p>
+      <h3>Trump (strongest first)</h3>
+      <p class="legend">Q♣ Q♠ Q♥ Q♦ · J♣ J♠ J♥ J♦ · A♦ 10♦ K♦ 9♦ 8♦ 7♦</p>
+      <p>Every queen, every jack, and every diamond is trump.</p>
       <h3>Fail suits</h3>
-      <p>Clubs, spades and hearts (minus their queens and jacks). Within a fail
-        suit the order is A · 10 · K · 9 · 8 · 7.</p>
-
+      <p>Clubs, spades, hearts (minus their queens/jacks), ranked A · 10 · K · 9 · 8 · 7.</p>
       <h3>Following suit</h3>
-      <p>You must follow the suit that was led if you can — if trump is led you
-        must play trump; if a fail suit is led you must play that suit. Only the
-        playable cards in your hand will light up.</p>
-
-      <h3>Winning tricks &amp; scoring</h3>
-      <p>The highest trump wins the trick; if no trump was played, the highest
-        card of the led suit wins. Card points:</p>
-      <p class="legend">A = 11 · 10 = 10 · K = 4 · Q = 3 · J = 2 · 9/8/7 = 0</p>
-      <p>There are 120 points in the deck. Whoever collects more than 60 wins the
-        hand.</p>
+      <p>Follow the led suit if you can — only legal cards light up. In <strong>Draw</strong>
+        mode you may play anything until the stock runs out, then follow-suit applies.</p>
+      <h3>Scoring</h3>
+      <p>Highest trump wins a trick; otherwise the highest card of the led suit.
+        Points: A=11, 10=10, K=4, Q=3, J=2, 9/8/7=0.</p>
     </div>
   </aside>
 
-  <script src="/app.js"></script>
+  <div id="conn-toast" class="toast hidden"></div>
+  <div id="sr-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="/js/main.js"></script>
 </body>
 </html>

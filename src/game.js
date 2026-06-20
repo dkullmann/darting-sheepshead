@@ -4,12 +4,23 @@
 //   rank: 7 8 9 T J Q K A   (T = ten)
 //   suit: C S H D           (clubs spades hearts diamonds)
 // e.g. 'QC' = queen of clubs, 'TD' = ten of diamonds, '7H' = seven of hearts.
+//
+// Two game modes are supported:
+//   classic — deal 16 cards each, follow-suit enforced throughout (16 tricks).
+//   draw    — deal 10 each + a 12-card stock. While the stock has cards you may
+//             play anything; after each trick the winner then loser draws one.
+//             Once the stock is empty, follow-suit is enforced for the last 10
+//             tricks. Still 16 tricks / 120 points total.
 
 export const SUITS = ['C', 'S', 'H', 'D'];
 export const RANKS = ['7', '8', '9', 'T', 'J', 'Q', 'K', 'A'];
 
 // Card point values. The whole deck totals 120 points.
 const POINTS = { A: 11, T: 10, K: 4, Q: 3, J: 2, 9: 0, 8: 0, 7: 0 };
+
+// Human-readable rank/suit names (used for accessible labels).
+const RANK_NAME = { 7: 'Seven', 8: 'Eight', 9: 'Nine', T: 'Ten', J: 'Jack', Q: 'Queen', K: 'King', A: 'Ace' };
+const SUIT_NAME = { C: 'Clubs', S: 'Spades', H: 'Hearts', D: 'Diamonds' };
 
 // Trump, strongest first: all queens, all jacks, then the diamond suit.
 export const TRUMP_ORDER = [
@@ -37,6 +48,11 @@ export function isTrump(card) {
   return TRUMP_ORDER.includes(card);
 }
 
+export function cardName(card) {
+  const base = `${RANK_NAME[rankOf(card)]} of ${SUIT_NAME[suitOf(card)]}`;
+  return isTrump(card) ? `${base} (trump)` : base;
+}
+
 // The suit used for the follow-suit rule: trump cards count as the single
 // "trump suit"; everything else counts as its natural fail suit.
 export function effectiveSuit(card) {
@@ -52,6 +68,14 @@ function sortIndex(card) {
 
 export function sortCards(cards) {
   return cards.slice().sort((a, b) => sortIndex(a) - sortIndex(b));
+}
+
+// The card a player would least mind losing: fewest points, then weakest.
+// Used by the optional turn timer to auto-play.
+export function lowestValueCard(cards) {
+  return cards
+    .slice()
+    .sort((a, b) => pointsOf(a) - pointsOf(b) || sortIndex(b) - sortIndex(a))[0];
 }
 
 export function buildDeck() {
@@ -113,22 +137,46 @@ export function trickPoints(plays) {
   return plays.reduce((sum, p) => sum + pointsOf(p.card), 0);
 }
 
-// A full hand of two-handed Sheepshead.
-// Seats are 0 and 1. The whole 32-card deck is dealt, 16 cards each.
+const DEFAULT_SCORING = { schneider: false, schwarz: false, lastTrick: 0 };
+
+// A full hand of two-handed Sheepshead. Seats are 0 and 1.
 export class SheepsheadHand {
-  constructor({ firstLeader = 0, rng = Math.random } = {}) {
+  constructor({ mode = 'classic', firstLeader = 0, scoring = {}, rng = Math.random } = {}) {
+    this.mode = mode === 'draw' ? 'draw' : 'classic';
+    this.scoring = { ...DEFAULT_SCORING, ...scoring };
+
     const deck = shuffle(buildDeck(), rng);
-    this.hands = [deck.slice(0, 16), deck.slice(16, 32)];
+    if (this.mode === 'draw') {
+      this.hands = [deck.slice(0, 10), deck.slice(10, 20)];
+      this.stock = deck.slice(20, 32); // 12 cards
+    } else {
+      this.hands = [deck.slice(0, 16), deck.slice(16, 32)];
+      this.stock = [];
+    }
+
     this.taken = [[], []]; // cards won, per seat
-    this.points = [0, 0];
+    this.points = [0, 0]; // card points won, per seat (sums to 120 at the end)
     this.trickCounts = [0, 0];
     this.currentTrick = []; // [{ seat, card }]
-    this.lastTrick = null; // { plays, winner } of the previously completed trick
+    this.history = []; // [{ plays, winner, points }] completed tricks
+    this.trumpPlayed = []; // trump cards seen so far (for the tracker)
+    this.lastTrick = null; // { plays, winner, points } of the previous trick
     this.leader = firstLeader;
     this.turn = firstLeader;
     this.tricksPlayed = 0;
     this.finished = false;
     this.winner = null; // 0, 1, or 'tie'
+    this.result = null; // detailed scoring breakdown (see _finalize)
+  }
+
+  // Draw mode: while the stock holds cards you may play anything. Once it is
+  // empty (or always in classic) follow-suit is enforced.
+  get followSuitEnforced() {
+    return this.mode === 'classic' || this.stock.length === 0;
+  }
+
+  get drawPhase() {
+    return this.mode === 'draw' && this.stock.length > 0;
   }
 
   handOf(seat) {
@@ -137,6 +185,7 @@ export class SheepsheadHand {
 
   legalFor(seat) {
     if (this.finished || seat !== this.turn) return [];
+    if (!this.followSuitEnforced) return this.hands[seat].slice();
     const led = this.currentTrick.length ? this.currentTrick[0].card : null;
     return legalMoves(this.hands[seat], led);
   }
@@ -150,30 +199,73 @@ export class SheepsheadHand {
 
     this.hands[seat] = this.hands[seat].filter((c) => c !== card);
     this.currentTrick.push({ seat, card });
+    if (isTrump(card)) this.trumpPlayed.push(card);
 
     if (this.currentTrick.length < 2) {
       this.turn = 1 - seat;
       return { trickComplete: false };
     }
 
-    const winner = trickWinner(this.currentTrick);
-    const pts = trickPoints(this.currentTrick);
-    this.taken[winner].push(...this.currentTrick.map((p) => p.card));
+    const plays = this.currentTrick;
+    const winner = trickWinner(plays);
+    const pts = trickPoints(plays);
+    this.taken[winner].push(...plays.map((p) => p.card));
     this.points[winner] += pts;
     this.trickCounts[winner] += 1;
-    this.lastTrick = { plays: this.currentTrick, winner };
+    const record = { plays, winner, points: pts };
+    this.history.push(record);
+    this.lastTrick = record;
     this.currentTrick = [];
     this.leader = winner;
     this.turn = winner;
     this.tricksPlayed += 1;
 
-    if (this.tricksPlayed === 16) {
-      this.finished = true;
-      if (this.points[0] > this.points[1]) this.winner = 0;
-      else if (this.points[1] > this.points[0]) this.winner = 1;
-      else this.winner = 'tie';
+    // Draw phase: winner draws first, then loser, until the stock is empty.
+    if (this.mode === 'draw' && this.stock.length > 0) {
+      this.hands[winner].push(this.stock.shift());
+      if (this.stock.length > 0) this.hands[1 - winner].push(this.stock.shift());
     }
 
+    if (this.tricksPlayed === 16) this._finalize();
+
     return { trickComplete: true, winner };
+  }
+
+  _finalize() {
+    this.finished = true;
+    const cardPoints = [this.points[0], this.points[1]];
+    const adjusted = cardPoints.slice();
+    const ltWinner = this.lastTrick ? this.lastTrick.winner : null;
+    if (this.scoring.lastTrick > 0 && ltWinner !== null) {
+      adjusted[ltWinner] += this.scoring.lastTrick;
+    }
+
+    let winner;
+    if (adjusted[0] > adjusted[1]) winner = 0;
+    else if (adjusted[1] > adjusted[0]) winner = 1;
+    else winner = 'tie';
+    this.winner = winner;
+
+    let tier = 'tie';
+    let gamePoints = 0;
+    if (winner !== 'tie') {
+      const loser = 1 - winner;
+      if (this.trickCounts[loser] === 0) tier = 'schwarz';
+      else if (cardPoints[loser] < 31) tier = 'schneider';
+      else tier = 'normal';
+
+      if (this.scoring.schwarz && tier === 'schwarz') gamePoints = 3;
+      else if (this.scoring.schneider && (tier === 'schneider' || tier === 'schwarz')) gamePoints = 2;
+      else gamePoints = 1;
+    }
+
+    this.result = {
+      winner,
+      tier,
+      gamePoints,
+      cardPoints,
+      adjustedPoints: adjusted,
+      lastTrickWinner: ltWinner,
+    };
   }
 }
