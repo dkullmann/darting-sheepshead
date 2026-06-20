@@ -1,0 +1,18 @@
+{
+  "name": "sheepshead-game",
+  "version": "1.0.0",
+  "description": "Two-player web-based Sheepshead. Create a game and send a link to play against a friend in real time.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

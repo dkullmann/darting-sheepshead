@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sheepshead — Two-Player</title>
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐑</text></svg>" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>🐑 Sheepshead</h1>
+    <button id="rules-toggle" class="link-btn" type="button">How to play</button>
+  </header>
+
+  <!-- Landing: create a new game -->
+  <section id="view-landing" class="view card-panel hidden">
+    <h2>Play two-player Sheepshead</h2>
+    <p class="muted">Create a game, send the link to a friend, and play in real time.</p>
+    <label class="field">
+      <span>Your name</span>
+      <input id="create-name" type="text" maxlength="20" placeholder="Player 1" autocomplete="off" />
+    </label>
+    <button id="create-btn" class="primary" type="button">Create game</button>
+    <p id="landing-error" class="error hidden"></p>
+  </section>
+
+  <!-- Join: arrived via a shared link -->
+  <section id="view-join" class="view card-panel hidden">
+    <h2>Join game</h2>
+    <p class="muted">You were invited to a game of Sheepshead.</p>
+    <p>Game code: <strong id="join-code"></strong></p>
+    <label class="field">
+      <span>Your name</span>
+      <input id="join-name" type="text" maxlength="20" placeholder="Player 2" autocomplete="off" />
+    </label>
+    <button id="join-btn" class="primary" type="button">Join game</button>
+    <p id="join-error" class="error hidden"></p>
+  </section>
+
+  <!-- Lobby: waiting for the second player -->
+  <section id="view-lobby" class="view card-panel hidden">
+    <h2>Waiting for your opponent…</h2>
+    <p class="muted">Send this link to whoever you want to play against:</p>
+    <div class="share-row">
+      <input id="share-link" type="text" readonly />
+      <button id="copy-btn" class="primary" type="button">Copy</button>
+    </div>
+    <p class="spinner-row"><span class="spinner"></span> They’ll drop in as soon as they open it.</p>
+  </section>
+
+  <!-- Game board -->
+  <section id="view-game" class="view hidden">
+    <div class="scoreboard">
+      <div class="score-side">
+        <span class="score-name" id="me-name">You</span>
+        <span class="score-num" id="me-score">0</span>
+      </div>
+      <div class="score-mid">
+        <span id="hand-label">Hand 1</span>
+        <span class="score-dash">match</span>
+      </div>
+      <div class="score-side">
+        <span class="score-name" id="opp-name">Opponent</span>
+        <span class="score-num" id="opp-score">0</span>
+      </div>
+    </div>
+
+    <div class="opponent-area">
+      <div class="player-tag">
+        <span class="conn-dot" id="opp-dot"></span>
+        <span id="opp-tag-name">Opponent</span>
+        <span class="pill" id="opp-stats">0 pts · 0 tricks</span>
+      </div>
+      <div class="hand-back" id="opp-hand"></div>
+    </div>
+
+    <div class="table-area">
+      <div id="turn-banner" class="turn-banner"></div>
+      <div class="trick" id="trick"></div>
+      <div id="trick-note" class="trick-note"></div>
+    </div>
+
+    <div class="you-area">
+      <div class="player-tag">
+        <span id="me-tag-name">You</span>
+        <span class="pill" id="me-stats">0 pts · 0 tricks</span>
+      </div>
+      <div class="hand" id="my-hand"></div>
+    </div>
+
+    <!-- Hand-over result overlay -->
+    <div id="result-overlay" class="overlay hidden">
+      <div class="overlay-card">
+        <h2 id="result-title">Hand over</h2>
+        <p id="result-detail" class="muted"></p>
+        <button id="rematch-btn" class="primary" type="button">Play again</button>
+        <p id="rematch-wait" class="muted hidden">Waiting for opponent to start the next hand…</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Connection status toast -->
+  <div id="conn-toast" class="toast hidden"></div>
+
+  <!-- Rules panel -->
+  <aside id="rules-panel" class="rules-panel hidden">
+    <div class="rules-inner">
+      <button id="rules-close" class="link-btn" type="button">✕ Close</button>
+      <h2>How to play</h2>
+      <p>Sheepshead is a trick-taking game played with a 32-card deck. In this
+        two-player version each player is dealt 16 cards and you play 16 tricks.</p>
+
+      <h3>Trump</h3>
+      <p>Trump beats every fail card. The 14 trump, strongest first:</p>
+      <p class="legend">
+        Q♣ Q♠ Q♥ Q♦ · J♣ J♠ J♥ J♦ · A♦ 10♦ K♦ 9♦ 8♦ 7♦
+      </p>
+      <p>So <strong>every queen, every jack, and every diamond is trump</strong>.</p>
+
+      <h3>Fail suits</h3>
+      <p>Clubs, spades and hearts (minus their queens and jacks). Within a fail
+        suit the order is A · 10 · K · 9 · 8 · 7.</p>
+
+      <h3>Following suit</h3>
+      <p>You must follow the suit that was led if you can — if trump is led you
+        must play trump; if a fail suit is led you must play that suit. Only the
+        playable cards in your hand will light up.</p>
+
+      <h3>Winning tricks &amp; scoring</h3>
+      <p>The highest trump wins the trick; if no trump was played, the highest
+        card of the led suit wins. Card points:</p>
+      <p class="legend">A = 11 · 10 = 10 · K = 4 · Q = 3 · J = 2 · 9/8/7 = 0</p>
+      <p>There are 120 points in the deck. Whoever collects more than 60 wins the
+        hand.</p>
+    </div>
+  </aside>
+
+  <script src="/app.js"></script>
+</body>
+</html>
